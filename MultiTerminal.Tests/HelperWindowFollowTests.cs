@@ -10,7 +10,7 @@ namespace MultiTerminal.Tests
     /// <see cref="HelperWindowFollow{TWindow}"/> and <see cref="HelperRestorePlacement"/> (ticket
     /// 49c22594): which window a helper belongs in. Windows are plain strings and panes plain ids; no
     /// DockPanel. These facts cover the decisions only. That MainForm reads the real windows, performs
-    /// the moves and keeps focus is live-checked, not run here.
+    /// the moves and keeps focus needs a live check and has not had one.
     /// </summary>
     public class HelperWindowFollowTests
     {
@@ -275,14 +275,18 @@ namespace MultiTerminal.Tests
             _at["pm"] = Main;
             _at["h"] = Main;
             _at["hh"] = Main;
-            tracker.Follow("h", "pm", Main);
+            // hh is registered first: a single pass in that order sees h still in the main window and
+            // would leave hh behind; only a second pass moves it.
             tracker.Follow("hh", "h", Main);
+            tracker.Follow("h", "pm", Main);
 
             _at["pm"] = "W1";
             var moves = tracker.Reconcile(WindowOf);
 
             Assert.Equal(new[] { "h", "hh" }, moves.Select(m => m.HelperId).OrderBy(x => x));
             Assert.All(moves, m => Assert.Equal("W1", m.Target));
+            // h moves before hh, and each move names the PM whose pane it joins.
+            Assert.Equal(new[] { ("h", "pm"), ("hh", "h") }, moves.Select(m => (m.HelperId, m.PmId)));
         }
 
         [Fact]

@@ -17,10 +17,10 @@ namespace MultiTerminal.Docking
     /// <para><b>Following is judged by where the helper is, not by which gesture moved it.</b> DockPanelSuite
     /// has no event for "dragged from one floating window to another", so the tracker remembers where it
     /// last put each helper. At <see cref="Reconcile"/> a helper found anywhere else was moved by the
-    /// Owner, and it stops following for good, unless it is in its PM's own window (the PM and helper
-    /// moved together, as when a whole window docks back), where it simply keeps following: a helper torn off on purpose, dragged out of its PM's
-    /// window, or dragged into another window all read the same way. Dragging it back does not make it
-    /// follow again.</para>
+    /// Owner, and it stops following for good. A helper torn off on purpose, dragged out of its PM's
+    /// window, or dragged into another window all read the same way, and dragging it back does not make
+    /// it follow again. The exception is a helper found in its PM's own window: the PM and helper moved
+    /// together (a whole window docked back, say), so it keeps following and nothing is moved.</para>
     ///
     /// <para>A PM that is closed or gone (<see cref="Forget"/>) leaves its helpers where they are, and they
     /// stop following; a PM whose window is unknown (hidden) moves nobody.</para>
@@ -45,7 +45,7 @@ namespace MultiTerminal.Docking
         }
 
         /// <summary>One move <see cref="Reconcile"/> asks for: put <see cref="HelperId"/> in <see cref="Target"/>.</summary>
-        public readonly record struct Move(string HelperId, TWindow Target);
+        public readonly record struct Move(string HelperId, TWindow Target, string PmId);
 
         /// <param name="mainWindow">The value that stands for the main window.</param>
         public HelperWindowFollow(TWindow mainWindow)
@@ -153,7 +153,7 @@ namespace MultiTerminal.Docking
 
                     follower.PlacedIn = target;
                     placedThisCall[helperId] = target;
-                    moves.Add(new Move(helperId, target));
+                    moves.Add(new Move(helperId, target, follower.PmId));
                     changed = true;
                 }
 
