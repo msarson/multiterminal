@@ -81,6 +81,7 @@ namespace MultiTerminal.Docking
             _shortcutHandler = shortcutHandler;
             _closeHandler = closeHandler;
             StylesSetBeforeWindowExisted = BecomeIndependent();
+            WatchPaneChanges();
         }
 
         public IndependentFloatWindow(DockPanel dockPanel, DockPane pane, Rectangle bounds, Func<Form, Control?, Keys, bool>? shortcutHandler, Func<FloatWindow, bool>? closeHandler = null)
@@ -89,6 +90,7 @@ namespace MultiTerminal.Docking
             _shortcutHandler = shortcutHandler;
             _closeHandler = closeHandler;
             StylesSetBeforeWindowExisted = BecomeIndependent();
+            WatchPaneChanges();
         }
 
         /// <summary>
@@ -142,6 +144,86 @@ namespace MultiTerminal.Docking
                 cp.Parent = IntPtr.Zero;
                 return cp;
             }
+        }
+
+        /// <summary>
+        /// The library writes the title on layout, when the active tab changes and when a tab's text
+        /// changes, so adjusting it here keeps "+N more" current as panes move in and out. See
+        /// <see cref="FloatWindowTitle"/> for why the tabs themselves cannot be moved to the top.
+        /// </summary>
+        [System.Diagnostics.CodeAnalysis.AllowNull]
+        public override string Text
+        {
+            get => base.Text;
+            set
+            {
+                _libraryTitle = value ?? string.Empty;
+                base.Text = Decorate(_libraryTitle);
+            }
+        }
+
+        private string _libraryTitle = string.Empty;
+        private DockPanel? _watched;
+        private bool _retitlePending;
+
+        /// <summary>
+        /// A pane leaving a window for another dock state does not reach the library's own title
+        /// refresh (it runs on layout, which had not yet seen the smaller window), which left "+1 more"
+        /// on a window that had dropped back to one pane. The dock panel's layout event does fire after
+        /// such a move, so the title is rebuilt once per burst of layouts, after they finish.
+        /// </summary>
+        private void WatchPaneChanges()
+        {
+            _watched = DockPanel;
+            if (_watched != null) _watched.Layout += OnPanelLayout;
+        }
+
+        private void OnPanelLayout(object? sender, LayoutEventArgs e)
+        {
+            if (_retitlePending || IsDisposed) return;
+            if (!IsHandleCreated)
+            {
+                Text = _libraryTitle;
+                return;
+            }
+            _retitlePending = true;
+            BeginInvoke((Action)(() =>
+            {
+                _retitlePending = false;
+                if (!IsDisposed) Text = _libraryTitle;
+            }));
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && _watched != null)
+            {
+                _watched.Layout -= OnPanelLayout;
+                _watched = null;
+            }
+            base.Dispose(disposing);
+        }
+
+        private string Decorate(string? libraryTitle)
+        {
+            // The base constructor sets the title before the nested panes exist.
+            var panes = VisibleNestedPanes;
+            if (panes == null) return libraryTitle ?? string.Empty;
+
+            int count = 0;
+            IDockContent? showing = null;
+            foreach (var pane in panes)
+            {
+                count += pane.DisplayingContents.Count;
+                // The pane's own selected tab, not DockPanel.ActiveContent: the library updates the
+                // title from inside the pane's change, before the panel's active content catches up.
+                // Among several panes the one the panel is in wins, else the first.
+                var tab = pane.ActiveContent;
+                bool inThisPane = DockPanel?.ActiveContent is IDockContent active && pane.DisplayingContents.Contains(active);
+                if (tab != null && (showing == null || inThisPane))
+                    showing = tab;
+            }
+            return FloatWindowTitle.Compose(libraryTitle, showing?.DockHandler.TabText, count);
         }
 
         /// <summary>
