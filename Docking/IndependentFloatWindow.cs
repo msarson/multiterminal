@@ -75,6 +75,11 @@ namespace MultiTerminal.Docking
         private readonly Func<Form, Control?, Keys, bool>? _shortcutHandler;
         private readonly Func<FloatWindow, bool>? _closeHandler;
 
+        // The title the library last wrote, kept so a later retitle can rebuild from it.
+        private string _libraryTitle = string.Empty;
+        private DockPanel? _watched;
+        private bool _retitlePending;
+
         public IndependentFloatWindow(DockPanel dockPanel, DockPane pane, Func<Form, Control?, Keys, bool>? shortcutHandler, Func<FloatWindow, bool>? closeHandler = null)
             : base(dockPanel, pane)
         {
@@ -162,9 +167,6 @@ namespace MultiTerminal.Docking
             }
         }
 
-        private string _libraryTitle = string.Empty;
-        private DockPanel? _watched;
-        private bool _retitlePending;
 
         /// <summary>
         /// A pane leaving a window for another dock state does not reach the library's own title

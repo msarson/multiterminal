@@ -16,7 +16,13 @@ namespace MultiTerminal.Docking
         public static string Compose(string? libraryTitle, string? showingTitle, int paneCount)
         {
             if (paneCount <= 1)
+            {
+                // The one exception to "keeps the library title": a split window reduced to one pane
+                // is retitled from the blank the library wrote while it was split.
+                if (string.IsNullOrWhiteSpace(libraryTitle) && !string.IsNullOrWhiteSpace(showingTitle))
+                    return showingTitle!;
                 return libraryTitle ?? string.Empty;
+            }
 
             // With several panes side by side the library blanks the title, so the showing pane's own
             // text is used; an empty one still gets the count, so the window is never untitled.
