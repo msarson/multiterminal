@@ -445,6 +445,14 @@ helpers; a helper comes back only with its PM. Not listed: Home panes, PowerShel
    a launch made while the startup code-graph reindex holds the database freezes the UI thread for ~14s
    in its registration writes (ticket bb1d9481 is the cure; the notice only makes the wait visible).
 
+6. Helper windows (ticket 49c22594, `Docking/HelperWindowFollow.cs`): layout.xml restores each pane into the
+   window it was saved in, and a resumed helper is moved into its restored pane, so a helper that followed
+   its PM into a floating window comes back there. `HelperRestorePlacement.Decide`: a helper restored into
+   its PM's window follows its PM again; one restored in another window (taken out on purpose, or saved by
+   a version before this) stays there and does not follow; one with no restored pane (a crash left
+   layout.xml older than the session) opens in its PM's window. The same applies to a PM resumed from the
+   launch dialog (no restored panes), whose helpers open in its window.
+
 **Known gaps.**
 - The layout restore still pairs layout.xml panes with `SessionTerminals` by POSITION (finding in
   f7897fa1); a pane that layout.xml lacks gets a new pane, so it comes back, but not in its old place.

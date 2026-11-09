@@ -5746,6 +5746,12 @@ namespace MultiTerminal
                         ? ResolveGatewayProfile(project)
                         : null;
 
+                    // Ticket 49c22594: a helper with a restored pane goes where layout.xml had it (moved there
+                    // below); one without goes to its PM's window, which only matters when that is floating.
+                    TerminalDocument restoredPane = null;
+                    bool hasRestoredPane = placement != null && helper?.SessionId != null
+                        && placement.TryGetValue(helper.SessionId, out restoredPane);
+
                     string profileRefusal = null;
                     var (resolvedName, helperDocId) = AddNewTerminal(
                         workingDirectory: check.Cwd,
@@ -5761,7 +5767,8 @@ namespace MultiTerminal
                         pinWorkingDirectory: true,
                         launchKind: Services.PaneLaunchKind.Claude,
                         yieldFocusToTyping: true,
-                        subagentModel: resumeModel.SubagentModel);
+                        subagentModel: resumeModel.SubagentModel,
+                        placeInWindowOfDocId: hasRestoredPane ? null : pmDoc.DocId);
 
                     if (profileRefusal != null)
                     {
@@ -5793,8 +5800,15 @@ namespace MultiTerminal
                     if (!string.Equals(resolvedName, helperName, StringComparison.OrdinalIgnoreCase))
                         report.AddRenamed(helperName, resolvedName);
 
-                    if (placement != null && helper?.SessionId != null && placement.TryGetValue(helper.SessionId, out var restoredPane))
+                    if (hasRestoredPane)
                         MoveIntoRestoredPane(helperDocId, restoredPane);
+
+                    // What layout.xml saved is what the Owner arranged: in the PM's window the helper follows
+                    // again; anywhere else it was taken out on purpose and stays there (HelperRestorePlacement).
+                    var restoreOutcome = HelperRestorePlacement.Decide(
+                        hasRestoredPane ? WindowKeyOfDocId(helperDocId) : null, WindowKeyOfDocId(pmDoc.DocId));
+                    if (restoreOutcome != HelperRestorePlacement.Outcome.StayDetached)
+                        _helperFollow.Follow(helperDocId, pmDoc.DocId, WindowKeyOfDocId(helperDocId));
                 }
                 catch (Exception ex)
                 {
