@@ -153,6 +153,44 @@ namespace MultiTerminal.Tests
         }
 
         [Fact]
+        public void A_PM_and_helper_that_change_window_together_still_follow_the_next_tear_off()
+        {
+            var tracker = NewTracker();
+            _at["pm"] = "W1";
+            _at["h"] = "W1";
+            tracker.Follow("h", "pm", "W1");
+
+            // Dock back on the whole window: both land in the main window, nothing for MT to move.
+            _at["pm"] = Main;
+            _at["h"] = Main;
+            Assert.Empty(tracker.Reconcile(WindowOf));
+            Assert.True(tracker.IsFollowing("h"));
+
+            _at["pm"] = "W2";
+            var move = Assert.Single(tracker.Reconcile(WindowOf));
+            Assert.Equal(("h", "W2"), (move.HelperId, move.Target));
+        }
+
+        [Fact]
+        public void A_helper_dragged_out_and_back_into_its_PMs_window_stays_detached_once_the_drag_out_was_seen()
+        {
+            var tracker = NewTracker();
+            _at["pm"] = "W1";
+            _at["h"] = "W1";
+            tracker.Follow("h", "pm", "W1");
+
+            _at["h"] = Main;
+            tracker.Reconcile(WindowOf);
+            _at["h"] = "W1";
+            Assert.Empty(tracker.Reconcile(WindowOf));
+            Assert.False(tracker.IsFollowing("h"));
+
+            _at["pm"] = Main;
+            Assert.Empty(tracker.Reconcile(WindowOf));
+            Assert.Equal("W1", _at["h"]);
+        }
+
+        [Fact]
         public void A_move_the_caller_made_is_not_taken_for_the_Owners()
         {
             var tracker = NewTracker();

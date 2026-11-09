@@ -17,7 +17,8 @@ namespace MultiTerminal.Docking
     /// <para><b>Following is judged by where the helper is, not by which gesture moved it.</b> DockPanelSuite
     /// has no event for "dragged from one floating window to another", so the tracker remembers where it
     /// last put each helper. At <see cref="Reconcile"/> a helper found anywhere else was moved by the
-    /// Owner, and it stops following for good: a helper torn off on purpose, dragged out of its PM's
+    /// Owner, and it stops following for good, unless it is in its PM's own window (the PM and helper
+    /// moved together, as when a whole window docks back), where it simply keeps following: a helper torn off on purpose, dragged out of its PM's
     /// window, or dragged into another window all read the same way. Dragging it back does not make it
     /// follow again.</para>
     ///
@@ -128,14 +129,26 @@ namespace MultiTerminal.Docking
                     var actual = Where(helperId);
                     if (actual == null) continue;
 
+                    var target = Where(follower.PmId);
+
                     if (!EqualityComparer<TWindow>.Default.Equals(actual, follower.PlacedIn))
                     {
-                        _followers.Remove(helperId);
-                        changed = true;
+                        // Not where MT put it. In the PM's own window it still follows: the PM and the
+                        // helper moved together (a whole window docked back, Dock back on its window), and
+                        // nothing is left to move. Anywhere else, the Owner moved it.
+                        if (target != null && EqualityComparer<TWindow>.Default.Equals(actual, target))
+                        {
+                            follower.PlacedIn = actual;
+                        }
+                        else
+                        {
+                            _followers.Remove(helperId);
+                            changed = true;
+                        }
+
                         continue;
                     }
 
-                    var target = Where(follower.PmId);
                     if (target == null || EqualityComparer<TWindow>.Default.Equals(target, actual)) continue;
 
                     follower.PlacedIn = target;
