@@ -2828,7 +2828,17 @@ namespace MultiTerminal
                             onClaudeProfileRefused: refusal => profileRefusal = refusal,
                             launchKind: Services.PaneLaunchKind.From(kind),
                             yieldFocusToTyping: true,
-                            subagentModel: kind == Models.TerminalKind.ClaudeCode ? spawnModel.SubagentModel : null);
+                            subagentModel: kind == Models.TerminalKind.ClaudeCode ? spawnModel.SubagentModel : null,
+                            placeInWindowOfDocId: spawnerDocId);
+
+                        // Ticket 49c22594: the helper follows its PM from now on (tear-off, dock back). The
+                        // link is the proven spawner DocId, as for the launch row below; with none, the
+                        // helper is placed and left as before.
+                        if (!string.IsNullOrEmpty(resolvedDocId) && !string.IsNullOrEmpty(spawnerDocId)
+                            && HelperResume.IsHelperName(agentName, resolvedName))
+                        {
+                            _helperFollow.Follow(resolvedDocId, spawnerDocId, WindowKeyOfDocId(resolvedDocId));
+                        }
 
                         // Task 7d20e94c: the helper's launch row points at the launch its PROVEN spawner
                         // pane is running (spawnerDocId comes from the caller's launch nonce, never from
@@ -4584,7 +4594,7 @@ namespace MultiTerminal
         /// behalf (spawn_helper, helpers resumed with their PM). Focus then stays in the pane the Owner is
         /// typing in (<see cref="Services.PaneFocusGuard.ShouldKeepFocus"/>).</para>
         /// </summary>
-        public (string Name, string DocId) AddNewTerminal(string workingDirectory = null, float? fontSize = null, bool forceTabMode = false, string identityName = null, string autoRunCommand = null, string spawnerName = null, string projectId = null, bool isTeamLead = false, string gatewayProfile = null, bool atomicIdentityUniqueness = false, bool failClosedIdentity = false, Models.ClaudeProfile decidedClaudeProfile = null, string inheritedClaudeProfileName = null, Action<string> onClaudeProfileRefused = null, string resumeSessionId = null, bool pinWorkingDirectory = false, string launchKind = null, bool yieldFocusToTyping = false, string subagentModel = null)
+        public (string Name, string DocId) AddNewTerminal(string workingDirectory = null, float? fontSize = null, bool forceTabMode = false, string identityName = null, string autoRunCommand = null, string spawnerName = null, string projectId = null, bool isTeamLead = false, string gatewayProfile = null, bool atomicIdentityUniqueness = false, bool failClosedIdentity = false, Models.ClaudeProfile decidedClaudeProfile = null, string inheritedClaudeProfileName = null, Action<string> onClaudeProfileRefused = null, string resumeSessionId = null, bool pinWorkingDirectory = false, string launchKind = null, bool yieldFocusToTyping = false, string subagentModel = null, string placeInWindowOfDocId = null)
         {
             _debugLogService?.Trace("AddNewTerminal", "===== START =====");
 
@@ -4668,44 +4678,33 @@ namespace MultiTerminal
             var activeDoc = _dockPanel.ActiveDocument as TerminalDocument;
 
             _debugLogService?.Trace("AddNewTerminal", $"Showing terminal in DockPanel (maxGrids: {maxGrids}, forceTab: {forceTabMode})...");
-            if (forceTabMode)
+            // A helper of a PM in a floating window opens in that window (ticket 49c22594): a tab in the
+            // PM's pane. Only a PM that is in a floating window counts; anything else is the ordinary
+            // placement, which still never floats.
+            DockPane followPane = null;
+            if (!string.IsNullOrEmpty(placeInWindowOfDocId)
+                && _helperFollow.OpenIn(placeInWindowOfDocId, WindowKeyOfDocId) != null)
             {
-                doc.Show(_dockPanel, DockState.Document);
+                followPane = FindTerminalByDocId(placeInWindowOfDocId)?.Pane;
+            }
+
+            if (followPane != null)
+            {
+                doc.Show(followPane, null);
             }
             else
             {
-                // Distinct panes holding a terminal, each with its visible-terminal count
-                var panes = _gridManager.GetDockedTerminalDocuments()
-                    .Select(d => d.Pane)
-                    .Where(p => p != null)
-                    .Distinct()
-                    .Select(p => new TerminalPlacement.PaneInfo<DockPane>(
-                        p,
-                        p.DockState == DockState.Document,
-                        p.Contents.OfType<TerminalDocument>().Count(t => !t.IsHidden)))
-                    .ToList();
-
-                var placement = TerminalPlacement.Decide(panes, activeDoc?.Pane, maxGrids);
-                switch (placement.Kind)
-                {
-                    case TerminalPlacement.Kind.SplitFrom:
-                        doc.Show(placement.Target, DockAlignment.Right, 0.5);
-                        break;
-                    case TerminalPlacement.Kind.TabInto:
-                        doc.Show(placement.Target, null);
-                        break;
-                    case TerminalPlacement.Kind.FirstDocument:
-                        doc.Show(_dockPanel, DockState.Document);
-                        break;
-                    default:
-                        throw new InvalidOperationException($"Unhandled terminal placement '{placement.Kind}'.");
-                }
+                ShowInMainWindow(doc, forceTabMode, activeDoc?.Pane, maxGrids);
             }
 
             // Show activated the new pane; hand focus straight back, before anything slow runs.
             if (keepFocusIn != null)
             {
                 keepFocusIn.Activate();
+                // A helper opened in a floating window can bring that window forward, and the pane the
+                // Owner types in may be in another one: give that window back its own foreground too.
+                if (followPane != null)
+                    ActivateWindowOf(keepFocusIn);
                 keepFocusIn.FocusTerminal();
                 _debugLogService?.Info("FocusGuard", $"Opened '{identityName}' without taking focus: you are typing in '{keepFocusIn.TabText}'.");
             }
@@ -5747,6 +5746,12 @@ namespace MultiTerminal
                         ? ResolveGatewayProfile(project)
                         : null;
 
+                    // Ticket 49c22594: a helper with a restored pane goes where layout.xml had it (moved there
+                    // below); one without goes to its PM's window, which only matters when that is floating.
+                    TerminalDocument restoredPane = null;
+                    bool hasRestoredPane = placement != null && helper?.SessionId != null
+                        && placement.TryGetValue(helper.SessionId, out restoredPane);
+
                     string profileRefusal = null;
                     var (resolvedName, helperDocId) = AddNewTerminal(
                         workingDirectory: check.Cwd,
@@ -5762,7 +5767,8 @@ namespace MultiTerminal
                         pinWorkingDirectory: true,
                         launchKind: Services.PaneLaunchKind.Claude,
                         yieldFocusToTyping: true,
-                        subagentModel: resumeModel.SubagentModel);
+                        subagentModel: resumeModel.SubagentModel,
+                        placeInWindowOfDocId: hasRestoredPane ? null : pmDoc.DocId);
 
                     if (profileRefusal != null)
                     {
@@ -5794,8 +5800,15 @@ namespace MultiTerminal
                     if (!string.Equals(resolvedName, helperName, StringComparison.OrdinalIgnoreCase))
                         report.AddRenamed(helperName, resolvedName);
 
-                    if (placement != null && helper?.SessionId != null && placement.TryGetValue(helper.SessionId, out var restoredPane))
+                    if (hasRestoredPane)
                         MoveIntoRestoredPane(helperDocId, restoredPane);
+
+                    // What layout.xml saved is what the Owner arranged: in the PM's window the helper follows
+                    // again; anywhere else it was taken out on purpose and stays there (HelperRestorePlacement).
+                    var restoreOutcome = HelperRestorePlacement.Decide(
+                        hasRestoredPane ? WindowKeyOfDocId(helperDocId) : null, WindowKeyOfDocId(pmDoc.DocId));
+                    if (restoreOutcome != HelperRestorePlacement.Outcome.StayDetached)
+                        _helperFollow.Follow(helperDocId, pmDoc.DocId, WindowKeyOfDocId(helperDocId));
                 }
                 catch (Exception ex)
                 {
@@ -7924,6 +7937,144 @@ namespace MultiTerminal
             }
         }
 
+        // ---- Helpers follow their PM into its window (ticket 49c22594) ----
+
+        // Stands for the main window in _helperFollow; every floating window is its own object.
+        private static readonly object MainWindowKey = new object();
+
+        private readonly HelperWindowFollow<object> _helperFollow = new HelperWindowFollow<object>(MainWindowKey);
+        private bool _helperFollowPosted;
+
+        private TerminalDocument FindTerminalByDocId(string docId)
+            => string.IsNullOrEmpty(docId)
+                ? null
+                : _dockPanel?.Contents.OfType<TerminalDocument>().FirstOrDefault(d => !d.IsDisposed && d.DocId == docId);
+
+        /// <summary>The window a terminal is in: the main window, its floating window, or null (hidden, gone, not yet shown).</summary>
+        private static object WindowKeyOf(TerminalDocument doc)
+        {
+            if (doc == null || doc.IsDisposed) return null;
+            if (doc.DockState == DockState.Document) return MainWindowKey;
+            return doc.DockState == DockState.Float ? doc.Pane?.FloatWindow : null;
+        }
+
+        private object WindowKeyOfDocId(string docId) => WindowKeyOf(FindTerminalByDocId(docId));
+
+        /// <summary>The window's own foreground, not just the pane's focus: a floating window is a window of its own.</summary>
+        private void ActivateWindowOf(TerminalDocument pane)
+        {
+            if (pane == null || pane.IsDisposed) return;
+            if (pane.DockState == DockState.Float && pane.Pane?.FloatWindow is Form floatWindow && !floatWindow.IsDisposed)
+                floatWindow.Activate();
+            else
+                Activate();
+        }
+
+        /// <summary>
+        /// The ordinary placement of a terminal in the main window: split, tab or first document by
+        /// <see cref="TerminalPlacement"/>. Also where a helper goes when its PM docks back.
+        /// </summary>
+        private void ShowInMainWindow(TerminalDocument doc, bool forceTabMode, DockPane activePane, int maxGrids)
+        {
+            if (forceTabMode)
+            {
+                doc.Show(_dockPanel, DockState.Document);
+                return;
+            }
+
+            // Distinct panes holding a terminal, each with its visible-terminal count
+            var panes = _gridManager.GetDockedTerminalDocuments()
+                .Where(d => d != doc)
+                .Select(d => d.Pane)
+                .Where(p => p != null)
+                .Distinct()
+                .Select(p => new TerminalPlacement.PaneInfo<DockPane>(
+                    p,
+                    p.DockState == DockState.Document,
+                    p.Contents.OfType<TerminalDocument>().Count(t => !t.IsHidden && t != doc)))
+                .ToList();
+
+            var placement = TerminalPlacement.Decide(panes, activePane, maxGrids);
+            switch (placement.Kind)
+            {
+                case TerminalPlacement.Kind.SplitFrom:
+                    doc.Show(placement.Target, DockAlignment.Right, 0.5);
+                    break;
+                case TerminalPlacement.Kind.TabInto:
+                    doc.Show(placement.Target, null);
+                    break;
+                case TerminalPlacement.Kind.FirstDocument:
+                    doc.Show(_dockPanel, DockState.Document);
+                    break;
+                default:
+                    throw new InvalidOperationException($"Unhandled terminal placement '{placement.Kind}'.");
+            }
+        }
+
+        /// <summary>
+        /// A terminal's dock state changed (torn off, docked back). Deferred, and coalesced, so the helpers
+        /// are moved after the library has finished placing the pane, never from inside its event.
+        /// </summary>
+        private void OnTerminalDockStateChanged(object sender, EventArgs e)
+        {
+            if (_helperFollow.Count == 0 || _helperFollowPosted || IsDisposed || !IsHandleCreated) return;
+            _helperFollowPosted = true;
+            BeginInvoke(new Action(() =>
+            {
+                _helperFollowPosted = false;
+                ReconcileHelperFollow();
+            }));
+        }
+
+        /// <summary>
+        /// Moves helpers to their PM's window (<see cref="HelperWindowFollow{TWindow}.Reconcile"/>), then
+        /// gives focus back to the pane that was active, so the move never changes where the Owner is.
+        /// </summary>
+        private void ReconcileHelperFollow()
+        {
+            try
+            {
+                var moves = _helperFollow.Reconcile(WindowKeyOfDocId);
+                if (moves.Count == 0) return;
+
+                var active = ActiveTerminalPane();
+                int maxGrids = _settings?.GetMaxGridPanes() ?? 4;
+                foreach (var move in moves)
+                {
+                    var helper = FindTerminalByDocId(move.HelperId);
+                    if (helper == null) continue;
+                    try
+                    {
+                        if (ReferenceEquals(move.Target, MainWindowKey))
+                        {
+                            ShowInMainWindow(helper, false, (_dockPanel.ActiveDocument as TerminalDocument)?.Pane, maxGrids);
+                        }
+                        else
+                        {
+                            var sibling = _dockPanel.Contents.OfType<TerminalDocument>()
+                                .FirstOrDefault(d => d != helper && !d.IsDisposed && ReferenceEquals(WindowKeyOf(d), move.Target));
+                            if (sibling?.Pane != null)
+                                helper.Show(sibling.Pane, null);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        _debugLogService?.Warning("HelperFollow", $"Moving helper {move.HelperId} with its PM failed: {ex.Message}");
+                    }
+                }
+
+                if (active != null && !active.IsDisposed)
+                {
+                    active.Activate();
+                    active.FocusTerminal();
+                }
+            }
+            catch (Exception ex)
+            {
+                _debugLogService?.Error("HelperFollow", $"Reconcile failed: {ex.Message}");
+            }
+        }
+
         /// <summary>
         /// The active terminal pane, when the Owner is typing in it (<see cref="Services.PaneFocusGuard.ShouldKeepFocus"/>:
         /// unsent text on its input line, or a keystroke within the typing window) and it is not
@@ -8500,6 +8651,14 @@ namespace MultiTerminal
         {
             if (e?.Content is Form f && !(e.Content is TerminalDocument))
                 f.Icon = Services.PaneAttention.TabIcon(Services.PaneAttentionLevel.None, true);
+
+            // Torn off or docked back: helpers follow their PM, or stop following (ticket 49c22594).
+            // Removed first so a content added twice is subscribed once.
+            if (e?.Content is TerminalDocument terminal)
+            {
+                terminal.DockStateChanged -= OnTerminalDockStateChanged;
+                terminal.DockStateChanged += OnTerminalDockStateChanged;
+            }
         }
 
         /// <summary>
@@ -8534,6 +8693,9 @@ namespace MultiTerminal
             // SPAWNER keeps no power over the helpers it spawned (task 7f389704, pipeline Run 1).
             _mcpServer?.SpawnService?.Panes.Forget(doc.DocId);
             _mcpServer?.SpawnService?.Panes.ForgetSpawner(doc.DocId);
+
+            // A closed PM leaves its helpers where they are; a closed helper stops following (ticket 49c22594).
+            _helperFollow.Forget(doc.DocId);
 
             // The Owner closed the pane (task 7d20e94c). A close_helper close already ended the launch
             // first, and nothing is written once MT is shutting down.
