@@ -6137,7 +6137,18 @@ namespace MultiTerminal
                 var pane = restored?.Pane;
                 if (newDoc == null || restored.IsDisposed || pane == null || pane.IsDisposed || newDoc.Pane == pane)
                     return;
+                // Show makes the moved pane the active tab of its dock pane (AddNewTerminal's own Show does,
+                // which is why it hands focus back), and in a floating window that can bring the window
+                // forward. So the pane the Owner types in is asked first and given focus back (ticket 49c22594).
+                var keepFocusIn = OwnerTypingPane(newDocId);
                 newDoc.Show(pane, restored);
+                if (keepFocusIn != null && !keepFocusIn.IsDisposed)
+                {
+                    keepFocusIn.Activate();
+                    ActivateWindowOf(keepFocusIn);
+                    keepFocusIn.FocusTerminal();
+                    _debugLogService?.Info("FocusGuard", $"Restored '{newDoc.TabText}' into its pane without taking focus: you are typing in '{keepFocusIn.TabText}'.");
+                }
             }
             catch (Exception ex)
             {
