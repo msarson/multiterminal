@@ -8419,6 +8419,7 @@ namespace MultiTerminal
         }
 
         private bool _sessionSaveCompleted;
+        private Dialogs.ClosingWindow _closingWindow;
         private bool _exitConfirmDialogOpen;
 
         // Task 7d20e94c: the pane launch record. Null when the MCP server did not start (no database);
@@ -8526,6 +8527,14 @@ namespace MultiTerminal
                 e.Cancel = true;
                 Text += " \u2014 Saving session state...";
 
+                // Closing can take a while (session memory indexes everything since MT started), and
+                // nothing else shows it. Close now re-enters this handler, which is what a second
+                // close gesture has always done: _sessionSaveCompleted is already set, so it goes
+                // straight to the teardown below.
+                _closingWindow = new Dialogs.ClosingWindow(_currentTheme.IsDark, Close);
+                _closingWindow.ShowOver(this);
+                var closingWindow = _closingWindow;
+
                 try
                 {
                     // Mechanical save — fast, guaranteed (<1 sec per terminal)
@@ -8583,8 +8592,10 @@ namespace MultiTerminal
                                 panes,
                                 pane => Services.ClaudeProfileDataRoots.ForProfileName(pane.ProfileName),
                                 m => _debugLogService?.Warning("ClaudeProfile", m));
-                            foreach (var flush in flushes)
+                            closingWindow.SetProjects(flushes.Select(flush => flush.Folder).ToList());
+                            for (int i = 0; i < flushes.Count; i++)
                             {
+                                var flush = flushes[i];
                                 try
                                 {
                                     sessionMemDb.IndexProjectSessionsUnder(flush.Root, flush.Folder, flush.AgentName);
@@ -8593,6 +8604,8 @@ namespace MultiTerminal
                                 {
                                     _debugLogService?.Error("MainForm", $"Session memory flush failed for {flush.Folder}: {ex.Message}");
                                 }
+
+                                closingWindow.MarkDone(i);
                             }
                         });
                     }
@@ -8602,9 +8615,13 @@ namespace MultiTerminal
                     _debugLogService?.Error("MainForm", $"Session save failed: {ex.Message}");
                 }
 
-                Close(); // Re-trigger close, this time _sessionSaveCompleted is true so it proceeds
+                // Re-trigger close, this time _sessionSaveCompleted is true so it proceeds. Not when a
+                // Close now or second close gesture already started the teardown: it must not run twice.
+                if (!closingWindow.IsStopping) Close();
                 return;
             }
+
+            _closingWindow?.BeginStopping();
 
             // Freeze all terminal splitter layouts FIRST to prevent bogus ratio saves
             // during the shutdown resize/layout cascade
@@ -11266,6 +11283,8 @@ namespace MultiTerminal
         {
             if (disposing)
             {
+                _closingWindow?.Dispose();
+
                 _oracleDigestTimer?.Stop();
                 _oracleDigestTimer?.Dispose();
                 _oracleService?.Dispose();
