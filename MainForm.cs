@@ -8637,6 +8637,14 @@ namespace MultiTerminal
         {
             if (e?.Content is Form f && !(e.Content is TerminalDocument))
                 f.Icon = Services.PaneAttention.TabIcon(Services.PaneAttentionLevel.None, true);
+
+            // Torn off or docked back: helpers follow their PM, or stop following (ticket 49c22594).
+            // Removed first so a content added twice is subscribed once.
+            if (e?.Content is TerminalDocument terminal)
+            {
+                terminal.DockStateChanged -= OnTerminalDockStateChanged;
+                terminal.DockStateChanged += OnTerminalDockStateChanged;
+            }
         }
 
         /// <summary>
@@ -8671,6 +8679,9 @@ namespace MultiTerminal
             // SPAWNER keeps no power over the helpers it spawned (task 7f389704, pipeline Run 1).
             _mcpServer?.SpawnService?.Panes.Forget(doc.DocId);
             _mcpServer?.SpawnService?.Panes.ForgetSpawner(doc.DocId);
+
+            // A closed PM leaves its helpers where they are; a closed helper stops following (ticket 49c22594).
+            _helperFollow.Forget(doc.DocId);
 
             // The Owner closed the pane (task 7d20e94c). A close_helper close already ended the launch
             // first, and nothing is written once MT is shutting down.
