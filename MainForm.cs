@@ -1032,7 +1032,6 @@ namespace MultiTerminal
             _dockPanel.ContentRemoved += OnDockContentRemoved;
 
             _dockPanel.ContentAdded += OnDockContentAdded;
-
             Controls.Add(_dockPanel);
 
             _gridManager = new GridLayoutManager(_dockPanel);
@@ -4700,12 +4699,9 @@ namespace MultiTerminal
             // Show activated the new pane; hand focus straight back, before anything slow runs.
             if (keepFocusIn != null)
             {
-                keepFocusIn.Activate();
                 // A helper opened in a floating window can bring that window forward, and the pane the
-                // Owner types in may be in another one: give that window back its own foreground too.
-                if (followPane != null)
-                    ActivateWindowOf(keepFocusIn);
-                keepFocusIn.FocusTerminal();
+                // Owner types in may be in another one: its window gets its foreground back too.
+                GiveFocusBackTo(keepFocusIn);
                 _debugLogService?.Info("FocusGuard", $"Opened '{identityName}' without taking focus: you are typing in '{keepFocusIn.TabText}'.");
             }
             _debugLogService?.Trace("AddNewTerminal", "Terminal shown in DockPanel");
@@ -6144,9 +6140,7 @@ namespace MultiTerminal
                 newDoc.Show(pane, restored);
                 if (keepFocusIn != null && !keepFocusIn.IsDisposed)
                 {
-                    keepFocusIn.Activate();
-                    ActivateWindowOf(keepFocusIn);
-                    keepFocusIn.FocusTerminal();
+                    GiveFocusBackTo(keepFocusIn);
                     _debugLogService?.Info("FocusGuard", $"Restored '{newDoc.TabText}' into its pane without taking focus: you are typing in '{keepFocusIn.TabText}'.");
                 }
             }
@@ -7971,6 +7965,19 @@ namespace MultiTerminal
 
         private object WindowKeyOfDocId(string docId) => WindowKeyOf(FindTerminalByDocId(docId));
 
+        /// <summary>
+        /// Gives focus back to <paramref name="pane"/> after something MT did (a helper shown, moved or
+        /// restored) made another pane active: the pane, its window's foreground (a floating window is a
+        /// window of its own), then the terminal's keyboard focus. Null or disposed does nothing.
+        /// </summary>
+        private void GiveFocusBackTo(TerminalDocument pane)
+        {
+            if (pane == null || pane.IsDisposed) return;
+            pane.Activate();
+            ActivateWindowOf(pane);
+            pane.FocusTerminal();
+        }
+
         /// <summary>The window's own foreground, not just the pane's focus: a floating window is a window of its own.</summary>
         private void ActivateWindowOf(TerminalDocument pane)
         {
@@ -8026,7 +8033,14 @@ namespace MultiTerminal
         /// A terminal's dock state changed (torn off, docked back). Deferred, and coalesced, so the helpers
         /// are moved after the library has finished placing the pane, never from inside its event.
         /// </summary>
-        private void OnTerminalDockStateChanged(object sender, EventArgs e)
+        private void OnTerminalDockStateChanged(object sender, EventArgs e) => PostHelperReconcile();
+
+        /// <summary>
+        /// Queues one reconcile. Posted from a terminal's DockStateChanged and from a floating window's
+        /// layout: a pane moved from one floating window to another stays at Float, so only the layout
+        /// reports it.
+        /// </summary>
+        private void PostHelperReconcile()
         {
             if (_helperFollow.Count == 0 || _helperFollowPosted || IsDisposed || !IsHandleCreated) return;
             _helperFollowPosted = true;
@@ -8062,10 +8076,12 @@ namespace MultiTerminal
                         }
                         else
                         {
-                            var sibling = _dockPanel.Contents.OfType<TerminalDocument>()
-                                .FirstOrDefault(d => d != helper && !d.IsDisposed && ReferenceEquals(WindowKeyOf(d), move.Target));
-                            if (sibling?.Pane != null)
-                                helper.Show(sibling.Pane, null);
+                            // The PM's own pane, so the helper joins the PM's tabs.
+                            var pmPane = FindTerminalByDocId(move.PmId)?.Pane;
+                            if (pmPane != null)
+                                helper.Show(pmPane, null);
+                            else
+                                _debugLogService?.Warning("HelperFollow", $"Helper {move.HelperId} was not moved: its PM {move.PmId} has no pane in the target window right now.");
                         }
                     }
                     catch (Exception ex)
@@ -8074,11 +8090,7 @@ namespace MultiTerminal
                     }
                 }
 
-                if (active != null && !active.IsDisposed)
-                {
-                    active.Activate();
-                    active.FocusTerminal();
-                }
+                GiveFocusBackTo(active);
             }
             catch (Exception ex)
             {
@@ -8665,10 +8677,14 @@ namespace MultiTerminal
 
             // Torn off or docked back: helpers follow their PM, or stop following (ticket 49c22594).
             // Removed first so a content added twice is subscribed once.
+            // A pane moved from one floating window to another stays at Float, so DockStateChanged does
+            // not fire for it; its ParentChanged does (FloatWindowHelperTriggerTests).
             if (e?.Content is TerminalDocument terminal)
             {
                 terminal.DockStateChanged -= OnTerminalDockStateChanged;
                 terminal.DockStateChanged += OnTerminalDockStateChanged;
+                terminal.ParentChanged -= OnTerminalDockStateChanged;
+                terminal.ParentChanged += OnTerminalDockStateChanged;
             }
         }
 
