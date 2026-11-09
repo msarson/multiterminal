@@ -1032,6 +1032,9 @@ namespace MultiTerminal
             _dockPanel.ContentRemoved += OnDockContentRemoved;
 
             _dockPanel.ContentAdded += OnDockContentAdded;
+            // A whole pane dragged by its caption keeps its contents and its Float state, so neither of
+            // the per-terminal signals below reports it; the panel reports the end of the drag.
+            _dockPanel.DocumentDragged += OnTerminalDockStateChanged;
             Controls.Add(_dockPanel);
 
             _gridManager = new GridLayoutManager(_dockPanel);
@@ -8036,9 +8039,9 @@ namespace MultiTerminal
         private void OnTerminalDockStateChanged(object sender, EventArgs e) => PostHelperReconcile();
 
         /// <summary>
-        /// Queues one reconcile. Posted from a terminal's DockStateChanged and from a floating window's
-        /// layout: a pane moved from one floating window to another stays at Float, so only the layout
-        /// reports it.
+        /// Queues one reconcile. Posted from a terminal's DockStateChanged, from its ParentChanged (a tab
+        /// moved from one floating window to another stays at Float, so only its parent changes) and from
+        /// the end of a drag (a whole pane moved by its caption changes neither).
         /// </summary>
         private void PostHelperReconcile()
         {
