@@ -26,6 +26,7 @@ namespace MultiTerminal.Dialogs
             ControlBox = false;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
+            AutoScaleDimensions = new SizeF(96F, 96F);
             AutoScaleMode = AutoScaleMode.Dpi;
             ClientSize = new Size(380, 250);
             Padding = new Padding(12);
@@ -104,10 +105,26 @@ namespace MultiTerminal.Dialogs
         /// </summary>
         internal void BeginStopping()
         {
-            if (IsDisposed) return;
             _progress.BeginStopping();
+            if (IsDisposed) return;
             ApplyProgress();
             Refresh();
+        }
+
+        /// <summary>
+        /// Alt+F4 reaches this window even with no control box, and it has focus. Closing only the list
+        /// would leave MT closing with nothing to show for it, so it counts as Close now.
+        /// </summary>
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            if (e.CloseReason == CloseReason.UserClosing)
+            {
+                e.Cancel = true;
+                _closeNow.PerformClick();
+                return;
+            }
+
+            base.OnFormClosing(e);
         }
 
         /// <inheritdoc/>
