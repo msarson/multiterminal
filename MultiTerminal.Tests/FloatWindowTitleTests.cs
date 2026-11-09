@@ -12,13 +12,13 @@ namespace MultiTerminal.Tests
 {
     /// <summary>
     /// The title of a floating window with several panes (the library's tabs for it sit along the
-    /// bottom edge and cannot be moved). The pure facts cover the wording; the window facts run a real
+    /// bottom edge and cannot be moved). The pure facts cover the wording; the window fact runs a real
     /// <see cref="DockPanel"/> and read the window's title after panes move in and out.
     ///
     /// <para>Falsified when written: a one-pane window decorated too (<c>paneCount &lt; 1</c>) turned the
     /// one-pane fact and the window fact red; the count without its minus one turned both wording facts
     /// and the window fact red; not subscribing to the dock panel's layout event, and not decorating at
-    /// all, each turned the window fact red. The blank-library-title fallback was not broken on its own.</para>
+    /// all, each turned the window fact red. Disabling the blank-title exception for one pane turned its one fact red. The "Panes" fallback for several panes was not broken on its own.</para>
     ///
     /// <para>WHAT IS NOT COVERED: how the title looks in a real title bar and taskbar button (length,
     /// truncation), and a floating window holding panes split side by side, which these facts do not
@@ -31,6 +31,13 @@ namespace MultiTerminal.Tests
         {
             Assert.Equal("Eve", FloatWindowTitle.Compose("Eve", "Eve", 1));
             Assert.Equal(" ", FloatWindowTitle.Compose(" ", null, 1));
+        }
+
+        [Fact]
+        public void A_one_pane_window_with_a_blank_library_title_shows_the_pane_name()
+        {
+            Assert.Equal("Eve", FloatWindowTitle.Compose(" ", "Eve", 1));
+            Assert.Equal(" ", FloatWindowTitle.Compose(" ", "  ", 1));
         }
 
         [Fact]
