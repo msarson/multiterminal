@@ -54,7 +54,7 @@ namespace MultiTerminal.Dialogs
                 Height = 40,
                 TextAlign = ContentAlignment.MiddleLeft,
                 ForeColor = soft,
-                Text = "Close now skips the rest. MT catches up on your projects when it next starts.",
+                Text = "Close now skips the rest. Registered projects catch up when MT next starts.",
             };
 
             _closeNow = new Button
