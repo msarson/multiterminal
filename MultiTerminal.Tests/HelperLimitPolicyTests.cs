@@ -141,7 +141,7 @@ namespace MultiTerminal.Tests
         {
             string body = MethodBody("private string CheckHelperLimit(");
             Assert.Contains("ResolveHelperLimit(limitProjectId)", body, StringComparison.Ordinal);
-            Assert.Contains("_gridManager.GetTerminalDocuments()", body, StringComparison.Ordinal);
+            Assert.Contains("_gridManager.GetAllTerminalDocuments()", body, StringComparison.Ordinal);
             // A pane counts against the project it was limited under, else its launch project.
             Assert.Contains("d.HelperLimitProjectId ?? d.LaunchProjectId", body, StringComparison.Ordinal);
         }
