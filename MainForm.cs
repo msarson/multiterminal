@@ -2773,7 +2773,7 @@ namespace MultiTerminal
         {
             // A pane counts against the project it was LIMITED under (a helper in a subfolder or task
             // worktree has no launch project but a limit project), else its launch project.
-            var panes = _gridManager.GetTerminalDocuments()
+            var panes = _gridManager.GetAllTerminalDocuments()
                 .Where(d => !d.IsDisposed)
                 .Select(d => new HelperLimitPolicy.OpenPane(d.LaunchedAsHelper, d.IsTerminalStarted, d.HelperLimitProjectId ?? d.LaunchProjectId, d.LaunchSpawnerName));
             int open = HelperLimitPolicy.CountOpenHelpers(panes, limitProjectId, spawnerName);
@@ -3024,7 +3024,7 @@ namespace MultiTerminal
                         if (!string.IsNullOrEmpty(resolvedDocId) && !string.IsNullOrWhiteSpace(limitProjectId)
                             && !string.Equals(limitProjectId, project?.Id, StringComparison.OrdinalIgnoreCase))
                         {
-                            var limitDoc = _gridManager.GetTerminalDocuments().FirstOrDefault(d => d.DocId == resolvedDocId);
+                            var limitDoc = _gridManager.GetAllTerminalDocuments().FirstOrDefault(d => d.DocId == resolvedDocId);
                             if (limitDoc != null)
                                 limitDoc.HelperLimitProjectId = limitProjectId;
                         }
